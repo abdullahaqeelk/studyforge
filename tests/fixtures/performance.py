@@ -68,7 +68,13 @@ def multiple_choice_attempt() -> dict:
 
 
 def ungraded_attempt() -> dict:
-    """Rule 2: stored for history, excluded from every aggregate."""
+    """Ungraded and untagged — the question itself was never grounded.
+
+    Reaches step 3 of the resolution order: the grading result has no evidence
+    (retrieval found nothing) and the question has no source_evidence either,
+    so there is nothing to attribute. Contrast blank_answer_attempt(), which is
+    equally ungraded but whose question was grounded.
+    """
     return _attempt("a5", [], 0, timestamp="2026-11-28T14:10:00Z",
                     graded=False,
                     reason="No passage on page 4 cleared the similarity floor.")
@@ -105,8 +111,8 @@ def other_document_attempt() -> dict:
 def history() -> list[dict]:
     """A full attempt list, oldest first, as stored."""
     return [graded_attempt(), full_marks_attempt(), zero_marks_attempt(),
-            multiple_choice_attempt(), ungraded_attempt(), blank_answer_attempt(),
-            untagged_attempt(), other_document_attempt()]
+            multiple_choice_attempt(), ungraded_attempt(), untagged_attempt(),
+            other_document_attempt(), blank_answer_attempt()]
 
 
 # ---------------------------------------------------------------------------
