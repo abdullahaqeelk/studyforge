@@ -101,10 +101,22 @@ labels.
    every chunk on `source_page` would credit Congestion Control for a question
    only Routing supports.
 
-   When evidence is absent — an ungrounded question has `source_evidence: []` —
-   the attempt is recorded with `topics: []` and contributes to no topic. It is
-   not attributed by page as a fallback: an unverifiable question is exactly
-   the one whose topic should not be guessed.
+   **When the result carries no evidence of its own, fall back to the
+   question's `source_evidence`.** This is not only the multiple-choice path.
+   `grade_answer()` returns `covered: []` and `missed: []` for a blank
+   submission, so the free-text rule alone would give a blank answer
+   `topics: []` even against a well-grounded question. The resolution order is
+   therefore:
+
+   1. the result's `covered` + `missed` chunk ids, when it has them
+   2. otherwise the question's `source_evidence` chunk ids
+   3. otherwise `topics: []`
+
+   Step 3 is reached only when the question itself was never grounded —
+   SF-12 sets `source_evidence: []` for a question it could not verify. Such an
+   attempt is recorded and contributes to no topic. It is never attributed by
+   page as a fallback: an unverifiable question is exactly the one whose topic
+   should not be guessed.
 
 2. **Scoring is per question type, and the two are not interchangeable.**
 
