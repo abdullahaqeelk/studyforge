@@ -56,9 +56,15 @@ def zero_marks_attempt() -> dict:
 
 
 def multiple_choice_attempt() -> dict:
-    """SF-14 results carry no chunk ids; topics come from the cited page."""
-    return _attempt("a4", ["Routing"], 5, timestamp="2026-11-28T14:05:00Z",
-                    question_type="multiple_choice", source_page=7)
+    """Correct MCQ. Scores 1/1, not 5/5 — rule 2.
+
+    Topics come from the question's source_evidence, not from every chunk on
+    source_page: a page holding Routing and Congestion Control must not credit
+    both for a question only one of them supports.
+    """
+    return dict(_attempt("a4", ["Routing"], 1, timestamp="2026-11-28T14:05:00Z",
+                         question_type="multiple_choice", source_page=7),
+                max_score=1)
 
 
 def ungraded_attempt() -> dict:
@@ -66,6 +72,23 @@ def ungraded_attempt() -> dict:
     return _attempt("a5", [], 0, timestamp="2026-11-28T14:10:00Z",
                     graded=False,
                     reason="No passage on page 4 cleared the similarity floor.")
+
+
+def blank_answer_attempt() -> dict:
+    """Ungraded but tagged — the case that makes rule 3 testable.
+
+    The submission was blank, so SF-15 returns graded=False without a model
+    call, but the question itself was well grounded and its evidence chunks are
+    known. Topics are therefore populated even though the attempt is ungraded:
+    the writer does not clear them, and `graded` is the only filter the
+    aggregate applies.
+
+    Raised by @coder-og in review of PR #16. Without this record, dropping the
+    `graded` filter from topic_performance() produces an identical aggregate
+    and the test proves nothing.
+    """
+    return _attempt("a8", ["Interpolation"], 0, timestamp="2026-11-29T09:00:00Z",
+                    graded=False, reason="No answer was submitted.")
 
 
 def untagged_attempt() -> dict:
@@ -82,8 +105,8 @@ def other_document_attempt() -> dict:
 def history() -> list[dict]:
     """A full attempt list, oldest first, as stored."""
     return [graded_attempt(), full_marks_attempt(), zero_marks_attempt(),
-            multiple_choice_attempt(), ungraded_attempt(), untagged_attempt(),
-            other_document_attempt()]
+            multiple_choice_attempt(), ungraded_attempt(), blank_answer_attempt(),
+            untagged_attempt(), other_document_attempt()]
 
 
 # ---------------------------------------------------------------------------
@@ -97,18 +120,24 @@ def topic_performance() -> dict:
 
       Interpolation   a1 (3/5) + a2 (5/5)            = 8/10  -> 0.8
       Operators       a1 (3/5) + a3 (0/5)            = 3/10  -> 0.3
-      Routing         a4 (5/5)                       = 5/5   -> 1.0
+      Routing         a4 (1/1)                       = 1/1   -> 1.0
 
-    a1 counts once for each of its two topics (rule 4), so the per-topic totals
-    do not sum to the student's overall score. a5 is ungraded and a6 carries no
-    topics, so neither appears. a7 belongs to another document.
+    a1 counts once for each of its two topics (rule 5), so the per-topic totals
+    do not sum to the student's overall score. a4 is multiple choice and scores
+    out of 1, not 5 (rule 2).
+
+    Three records are excluded, each for a different reason, so a bug in any one
+    filter changes this result: a5 is ungraded and untagged, a8 is ungraded but
+    tagged Interpolation, and a7 belongs to another document. a6 is graded but
+    carries no topics, so it contributes to nothing while still counting as
+    practice in attempt_history().
     """
     return {
         "Interpolation": {"attempts": 2, "score": 8, "max_score": 10,
                           "accuracy": 0.8, "last_seen": "2026-11-27T09:20:00Z"},
         "Operators": {"attempts": 2, "score": 3, "max_score": 10,
                       "accuracy": 0.3, "last_seen": "2026-11-28T14:02:00Z"},
-        "Routing": {"attempts": 1, "score": 5, "max_score": 5,
+        "Routing": {"attempts": 1, "score": 1, "max_score": 1,
                     "accuracy": 1.0, "last_seen": "2026-11-28T14:05:00Z"},
     }
 

@@ -93,31 +93,59 @@ labels.
 
 ## Rules all three stories rely on
 
-1. **Topics come from the chunks the mark rested on, not from the question.**
-   For a graded free-text answer, that is the chunks named in `covered` and
-   `missed`. For a multiple-choice answer, which carries no chunk ids, it is the
-   chunks on `source_page`. An attempt whose chunks carry no labels gets
-   `topics: []` and is recorded but contributes to no topic.
+1. **Topics come from the evidence chunks, never from a page sweep.**
+   For a free-text answer, the evidence is the chunks named in the grading
+   result's `covered` and `missed`. For a multiple-choice answer, it is the
+   chunks in the question's `source_evidence`, which SF-12 attaches when the
+   question is validated. A page may hold chunks on several topics — crediting
+   every chunk on `source_page` would credit Congestion Control for a question
+   only Routing supports.
 
-2. **An ungraded attempt is not a wrong answer.** When `graded` is `False` —
+   When evidence is absent — an ungrounded question has `source_evidence: []` —
+   the attempt is recorded with `topics: []` and contributes to no topic. It is
+   not attributed by page as a fallback: an unverifiable question is exactly
+   the one whose topic should not be guessed.
+
+2. **Scoring is per question type, and the two are not interchangeable.**
+
+   | Type | `score` | `max_score` |
+   |---|---|---|
+   | `short_answer` | SF-15's rubric score, 0–5 | 5 |
+   | `multiple_choice` | 1 if `is_correct` else 0 | 1 |
+
+   A multiple-choice answer is one bit of evidence; a graded free-text answer is
+   a five-point rubric with partial credit. Recording an MCQ as 5/5 would let
+   one lucky guess outweigh a carefully marked essay in SF-19's ordering. At
+   weight 1, five correct MCQs on a topic carry about as much as one full-marks
+   written answer, which is the intended relationship.
+
+   Every attempt stores `question_type`, so SF-19 may weigh them differently
+   again if the ordering proves wrong — but it starts from these.
+
+3. **An ungraded attempt is not a wrong answer.** When `graded` is `False` —
    retrieval found nothing, or the answer was blank — the attempt is stored for
    SF-20's history but excluded from every aggregate in topic performance.
    Counting a retrieval failure as a zero would teach the planner that the
    student is weak at a topic the system failed to retrieve.
 
-3. **Attempts are append-only; aggregates are derived.** Nothing stores a
+   An ungraded attempt may still carry topics: a blank submission against a
+   well-grounded question has known evidence and therefore known topics. The
+   writer does not clear them. Topics and `graded` are independent, and the
+   aggregate filters on `graded` alone.
+
+4. **Attempts are append-only; aggregates are derived.** Nothing stores a
    running total. `topic_performance()` recomputes from the attempt list each
    call, so SF-19's view and SF-20's view cannot drift apart.
 
-4. **An attempt spanning several topics counts once for each.** A question whose
+5. **An attempt spanning several topics counts once for each.** A question whose
    chunks carry "Interpolation" and "Operators" adds its score and max_score to
    both. Topic accuracy is therefore per-topic, and the totals across topics do
    not sum to the student's overall score. That is intended.
 
-5. **`accuracy` is 0.0, never undefined, when `max_score` is 0.** SF-19 sorts on
+6. **`accuracy` is 0.0, never undefined, when `max_score` is 0.** SF-19 sorts on
    it and must not special-case a missing value.
 
-6. **Failures are exceptions.** A corrupt or unreadable history raises
+7. **Failures are exceptions.** A corrupt or unreadable history raises
    `PerformanceError`; it is never silently treated as an empty history, which
    would read as a student who has never practised.
 
@@ -126,9 +154,12 @@ labels.
 ## The three functions
 
 ```python
-record_attempt(result: dict, store: dict) -> dict
-    # result: a grading result from SF-15, or an evaluation result from SF-14
-    # store:  the document's store, for resolving chunk ids to topics
+record_attempt(result: dict, question: dict, store: dict) -> dict
+    # result:   a grading result from SF-15, or an evaluation result from SF-14
+    # question: the validated question the answer was given to — supplies the
+    #           question text, question_type and source_evidence, none of which
+    #           SF-14's result carries
+    # store:    the document's store, for resolving chunk ids to topics
     # returns the stored attempt
 
 topic_performance(document_id: str | None = None) -> dict
@@ -142,15 +173,30 @@ attempt_history(document_id: str | None = None, limit: int | None = None) -> lis
 
 ## Storage
 
-One JSON file, `.progress/history.json`, holding `{"format": 1, "attempts": [...]}`.
+**One file per attempt**, at `.progress/attempts/<attempt_id>.json`, each
+holding a single attempt object. `.progress/` is gitignored alongside `.stores/`.
 
-Written through a temporary file in the same directory and moved into place, as
-`vector_store.build_store()` does, so an interrupted write leaves the previous
-history intact. `.progress/` is gitignored alongside `.stores/`.
+This is the answer to concurrency rather than a lock. A single `history.json`
+would require read, append, write — and two submissions completing together
+both read the same list, and the second write silently drops the first
+student's attempt. Streamlit reruns the script per interaction, so this is not
+a theoretical race.
 
-One file rather than one per document: SF-19 needs to compare topics across
+With one file per attempt there is no read-modify-write to serialise. Each
+write is a fresh file under a `uuid4` name, written to a temporary file in the
+same directory and moved into place with `os.replace`, as
+`vector_store.build_store()` does. Two concurrent writers cannot collide
+because they are never writing the same path, and a crash mid-write leaves a
+temporary file rather than a corrupt history.
+
+Reads glob the directory. `topic_performance()` and `attempt_history()` both
+load every attempt file and filter in memory; a file that fails to parse raises
+`PerformanceError` naming it, rather than being skipped — a silently dropped
+attempt is a wrong aggregate.
+
+One directory rather than one per document: SF-19 compares topics across
 everything the student has practised, and a per-document split would make the
-common case a directory scan.
+common case a directory walk.
 
 ---
 
@@ -161,7 +207,7 @@ common case a directory scan.
 | Writes | attempts, and the topics fold into indexing | nothing | nothing |
 | Reads | — | `topic_performance()` | `attempt_history()` |
 | Resolves chunk ids to topics | yes | no | no |
-| Touches `.progress/history.json` | yes | no | no |
+| Touches `.progress/attempts/` | yes | no | no |
 
 Until SF-18 merges, SF-19 and SF-20 are built and tested against
 `tests/fixtures/performance.py`, which returns these structures with no file
