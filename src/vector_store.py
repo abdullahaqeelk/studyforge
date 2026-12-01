@@ -50,7 +50,8 @@ def _indexing_fingerprint() -> dict:
     """Every setting that determines what ends up in the store.
 
     The embedding model is not the only thing that decides a store's contents:
-    CHUNK_SIZE and CHUNK_OVERLAP decide where the passages begin and end. A
+    CHUNK_SIZE and CHUNK_OVERLAP decide where the passages begin and end, and
+    since SF-18 indexing also attaches topic labels the chunks carry. A
     store built under one chunking configuration and searched under another
     returns passages that do not match what the caller would get from
     re-indexing, so all three travel together and are compared on load.
@@ -59,6 +60,11 @@ def _indexing_fingerprint() -> dict:
         "embedding_model": get_embedding_model(),
         "chunk_size": get_chunk_size(),
         "chunk_overlap": get_chunk_overlap(),
+        # SF-18: indexing now topic-tags as well. A store built before that
+        # carries no topics, so SF-18 would silently attribute nothing and
+        # SF-19 would plan from an empty aggregate. Bumping the fingerprint
+        # discards those stores on load so they rebuild with labels.
+        "topic_tagged": True,
     }
 
 

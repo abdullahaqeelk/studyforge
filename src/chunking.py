@@ -157,7 +157,16 @@ def embed_chunks(chunks: list[dict]) -> list[dict]:
 
 
 def index_document(pdf_path: str) -> list[dict]:
-    """Chunk and embed a PDF in one call — the entry point SF-11 will use."""
-    from extract import extract_pages
+    """Extract, chunk, topic-tag and embed a PDF in one call — SF-11's entry point.
 
-    return embed_chunks(chunk_pages(extract_pages(pdf_path)))
+    Tagging belongs here rather than in a separate pass. SF-18 records a
+    student's performance per topic, and the only thing it has to join on is
+    the topics carried by the chunks a mark rested on; a store built without
+    them has nothing to attribute. Doing it here also removes work rather than
+    adding it: topics_for_pdf() previously re-extracted and re-chunked the same
+    PDF to tag it, so every upload was processed twice.
+    """
+    from extract import extract_pages
+    from topics import tag_chunks
+
+    return embed_chunks(tag_chunks(chunk_pages(extract_pages(pdf_path))))
