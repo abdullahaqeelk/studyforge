@@ -56,7 +56,14 @@ class PerformanceError(StudyForgeError):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """ISO-8601 UTC with microseconds.
+
+    Second resolution is not enough: two answers submitted in the same second
+    would tie, and the tie-break is a random uuid, so the order SF-20 renders
+    and the label SF-19 displays would both be arbitrary. Fractional seconds
+    still compare lexicographically, which is all SF-19's max() needs.
+    """
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 # --------------------------------------------------------------------------
@@ -211,7 +218,10 @@ def record_attempt(result: dict, question: dict, store: dict,
         # Written to a temporary file in the same directory and moved into
         # place, as build_store() does: a crash mid-write leaves a stray
         # temporary file rather than a half-written attempt.
-        handle, temporary = tempfile.mkstemp(dir=target, prefix=".tmp-", suffix=".json")
+        # Suffix deliberately not .json: the reader globs *.json, and pathlib's
+        # glob matches dotfiles, so a ".tmp-*.json" staging file would be read
+        # as an attempt and a crash would leave one behind permanently.
+        handle, temporary = tempfile.mkstemp(dir=target, prefix=".tmp-", suffix=".part")
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             json.dump(attempt, stream)
         os.replace(temporary, target / f"{attempt['attempt_id']}.json")
@@ -236,6 +246,10 @@ def _load_attempts(directory: Path | None = None) -> list[dict]:
         return []
     attempts = []
     for path in sorted(target.glob("*.json")):
+        # A committed attempt is "<uuid>.json". Anything hidden is a staging
+        # file from an interrupted write, not a record.
+        if path.name.startswith("."):
+            continue
         try:
             attempt = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -262,7 +276,13 @@ def topic_performance(document_id: str | None = None,
     Raises:
         PerformanceError: a stored attempt could not be read.
     """
+    # Keyed by casefold, not by the label as written. SF-13 may legitimately
+    # label one chunk "Routing" and another "routing", and SF-19 looks topics
+    # up case-insensitively — so two capitalisations would become two
+    # aggregates, one of which the planner silently never sees. The first
+    # spelling encountered becomes the display label.
     totals: dict[str, dict] = {}
+    display: dict[str, str] = {}
     for attempt in _load_attempts(directory):
         if document_id is not None and attempt.get("document_id") != document_id:
             continue
@@ -271,7 +291,9 @@ def topic_performance(document_id: str | None = None,
         if not attempt.get("graded"):
             continue
         for label in attempt.get("topics") or []:
-            entry = totals.setdefault(label, {
+            key = label.casefold()
+            display.setdefault(key, label)
+            entry = totals.setdefault(key, {
                 "attempts": 0, "score": 0, "max_score": 0, "last_seen": ""})
             # Rule 5: an attempt spanning two topics counts once for each, so
             # per-topic totals do not sum to the student's overall score.
@@ -284,7 +306,7 @@ def topic_performance(document_id: str | None = None,
         # Rule 6: 0.0, never undefined. SF-19 sorts on this.
         entry["accuracy"] = (round(entry["score"] / entry["max_score"], 4)
                              if entry["max_score"] else 0.0)
-    return totals
+    return {display[key]: entry for key, entry in totals.items()}
 
 
 def attempt_history(document_id: str | None = None, limit: int | None = None,

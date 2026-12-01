@@ -293,3 +293,53 @@ def test_nothing_is_written_when_the_input_is_rejected(tmp_path):
     with pytest.raises(PerformanceError):
         record_attempt(graded(), question(question=""), STORE, tmp_path)
     assert not list(tmp_path.glob("*.json"))
+
+
+# --------------------------------------------------------------------------
+# Review findings — @coder-og on PR #18
+# --------------------------------------------------------------------------
+
+def test_a_staging_file_is_not_read_as_an_attempt(tmp_path):
+    """pathlib's glob matches dotfiles, so a ".tmp-*.json" left by an
+    interrupted write was being read as a record and raised on every call."""
+    record_attempt(graded(), question(), STORE, tmp_path)
+    (tmp_path / ".tmp-interrupted.json").write_text("", encoding="utf-8")
+
+    assert len(attempt_history(directory=tmp_path)) == 1
+    assert topic_performance(STORE["document_id"], tmp_path)["Interpolation"]["attempts"] == 1
+
+
+def test_an_interrupted_write_leaves_nothing_the_reader_can_see(tmp_path):
+    """The staging file must not end in .json at all, so even a reader that
+    does not filter dotfiles cannot pick one up."""
+    record_attempt(graded(), question(), STORE, tmp_path)
+    assert [p.name for p in tmp_path.glob("*.json")] != []
+    assert not list(tmp_path.glob(".tmp-*.json"))
+
+
+def test_one_topic_in_two_capitalisations_is_a_single_aggregate(tmp_path):
+    """SF-13 may label one chunk "Routing" and another "routing". Keying the
+    aggregate by the label as written split them in two, and SF-19's
+    case-insensitive lookup then saw only one of the pair."""
+    store = dict(STORE, chunks=[
+        {"chunk_id": 1, "page": 1, "text": "a", "topics": ["Routing"]},
+        {"chunk_id": 2, "page": 2, "text": "b", "topics": ["routing"]},
+    ])
+    record_attempt(graded(score=0, covered=((1, "p"),), missed=()), question(), store, tmp_path)
+    record_attempt(graded(score=5, covered=((2, "p"),), missed=()), question(), store, tmp_path)
+
+    performance = topic_performance(STORE["document_id"], tmp_path)
+    assert len(performance) == 1, f"one topic, not {sorted(performance)}"
+    entry = performance["Routing"]
+    assert (entry["attempts"], entry["score"], entry["max_score"]) == (2, 5, 10)
+    assert entry["accuracy"] == 0.5
+
+
+def test_the_first_spelling_encountered_becomes_the_display_label(tmp_path):
+    store = dict(STORE, chunks=[
+        {"chunk_id": 1, "page": 1, "text": "a", "topics": ["ROUTING"]},
+        {"chunk_id": 2, "page": 2, "text": "b", "topics": ["Routing"]},
+    ])
+    record_attempt(graded(score=1, covered=((1, "p"),), missed=()), question(), store, tmp_path)
+    record_attempt(graded(score=1, covered=((2, "p"),), missed=()), question(), store, tmp_path)
+    assert list(topic_performance(STORE["document_id"], tmp_path)) == ["ROUTING"]

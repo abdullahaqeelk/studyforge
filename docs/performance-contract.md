@@ -60,7 +60,11 @@ labels.
 {
     "attempt_id":  str,          # uuid4 hex
     "document_id": str,          # vector_store.document_id(), the SHA-256 prefix
-    "timestamp":   str,          # ISO-8601 UTC, e.g. "2026-11-29T11:40:00Z"
+    "timestamp":   str,          # ISO-8601 UTC with microseconds, e.g.
+                                 # "2026-11-29T11:40:00.123456Z". Second
+                                 # resolution ties when two answers land in
+                                 # the same second, leaving history order and
+                                 # the aggregate's display label arbitrary.
 
     "question":      str,
     "question_type": str,        # "short_answer" | "multiple_choice"
