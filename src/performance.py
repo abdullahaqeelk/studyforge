@@ -70,6 +70,21 @@ def _now() -> str:
 # Resolving topics
 # --------------------------------------------------------------------------
 
+def _canonical_timestamp(timestamp: str) -> str:
+    """Pad a second-resolution timestamp to microseconds.
+
+    Timestamps were second-resolution before microseconds were introduced, and
+    the two forms do not sort together: "...00Z" and "...00.100000Z" differ
+    first at 'Z' versus '.', and '.' is the lower codepoint, so the newer
+    fractional timestamp sorts *before* the older plain one. That reverses
+    attempt_history() and makes max() on last_seen return the older of the
+    pair. Padding the older form on read puts both on one scale.
+    """
+    if timestamp.endswith("Z") and "." not in timestamp:
+        return f"{timestamp[:-1]}.000000Z"
+    return timestamp
+
+
 def _evidence_chunk_ids(result: dict, question: dict) -> list[int]:
     """The chunks a mark actually rested on, in the contract's resolution order.
 
@@ -254,8 +269,13 @@ def _load_attempts(directory: Path | None = None) -> list[dict]:
             attempt = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise PerformanceError(f"Could not read attempt '{path.name}': {exc}") from exc
-        if not isinstance(attempt, dict) or "timestamp" not in attempt:
+        if (not isinstance(attempt, dict)
+                or not isinstance(attempt.get("timestamp"), str)
+                or not attempt["timestamp"]):
             raise PerformanceError(f"Attempt '{path.name}' is not a valid record.")
+        # Normalised before anything sorts or compares it, so records written
+        # at either precision share one ordering.
+        attempt["timestamp"] = _canonical_timestamp(attempt["timestamp"])
         attempts.append(attempt)
     attempts.sort(key=lambda a: (a["timestamp"], a.get("attempt_id", "")))
     return attempts

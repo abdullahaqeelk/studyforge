@@ -343,3 +343,45 @@ def test_the_first_spelling_encountered_becomes_the_display_label(tmp_path):
     record_attempt(graded(score=1, covered=((1, "p"),), missed=()), question(), store, tmp_path)
     record_attempt(graded(score=1, covered=((2, "p"),), missed=()), question(), store, tmp_path)
     assert list(topic_performance(STORE["document_id"], tmp_path)) == ["ROUTING"]
+
+
+def _raw_attempt(directory, attempt_id, timestamp, score=1):
+    """Write an attempt file directly, so a stored timestamp precision can be chosen."""
+    (directory / f"{attempt_id}.json").write_text(json.dumps({
+        "attempt_id": attempt_id, "document_id": STORE["document_id"],
+        "timestamp": timestamp, "question": "Q?", "question_type": "short_answer",
+        "source_page": 4, "topics": ["Routing"], "graded": True, "reason": None,
+        "score": score, "max_score": 5}), encoding="utf-8")
+
+
+def test_mixed_timestamp_precision_orders_history_correctly(tmp_path):
+    """Raised by @coder-og on PR #18.
+
+    Records written before microsecond timestamps end in "SSZ". Against
+    "SS.ffffffZ" the two differ first at 'Z' versus '.', and '.' is the lower
+    codepoint — so within the same second the newer fractional timestamp
+    sorted first, reversing history and making max() return the older record.
+    """
+    _raw_attempt(tmp_path, "older", "2026-12-01T11:00:00Z")
+    _raw_attempt(tmp_path, "newer", "2026-12-01T11:00:00.100000Z")
+
+    assert [a["attempt_id"] for a in attempt_history(directory=tmp_path)] == ["newer", "older"]
+
+
+def test_mixed_timestamp_precision_reports_the_later_last_seen(tmp_path):
+    _raw_attempt(tmp_path, "older", "2026-12-01T11:00:00Z")
+    _raw_attempt(tmp_path, "newer", "2026-12-01T11:00:00.100000Z")
+
+    assert (topic_performance(STORE["document_id"], tmp_path)["Routing"]["last_seen"]
+            == "2026-12-01T11:00:00.100000Z")
+
+
+def test_an_old_timestamp_is_normalised_on_read(tmp_path):
+    _raw_attempt(tmp_path, "old", "2026-12-01T11:00:00Z")
+    assert attempt_history(directory=tmp_path)[0]["timestamp"] == "2026-12-01T11:00:00.000000Z"
+
+
+def test_a_record_without_a_usable_timestamp_raises(tmp_path):
+    (tmp_path / "x.json").write_text('{"attempt_id": "x", "timestamp": null}', encoding="utf-8")
+    with pytest.raises(PerformanceError, match="not a valid record"):
+        attempt_history(directory=tmp_path)
