@@ -202,7 +202,13 @@ def _render_progress(view: dict):
                    "excluded from the accuracy above.")
 
     st.subheader("Topics")
-    st.caption("Weakest first — the order SF-19 serves practice in.")
+    # Not "the order SF-19 serves practice in": SF-19 ranks an unpractised
+    # topic ahead of a measured weak one, and an unpractised topic has no
+    # attempts so it never appears in this list at all. The two orders are
+    # related but not the same, and saying they are made the planner look
+    # broken whenever it recommended a topic absent from this table.
+    st.caption("Measured topics, weakest first. Topics you have not practised "
+               "yet do not appear here — the planner serves those first.")
     for topic in view["topics"]:
         row, standing = st.columns([3, 2])
         with row:
@@ -283,8 +289,16 @@ else:
                 if topic is None:
                     st.info("This document has no tagged topics to plan over.")
                 else:
-                    st.info(f"Weakest topic for you in this document: **{topic}** "
-                            f"({len(chunks)} source passage(s)).")
+                    # "Practise next", not "weakest": SF-19 treats an
+                    # unpractised topic as priority ahead of a measured weak
+                    # one, so the topic it returns is frequently one the
+                    # student has no score for. Calling that their weakest
+                    # topic states something the system has not measured, and
+                    # contradicts the progress table next to it.
+                    st.info(f"Practise next: **{topic}** "
+                            f"({len(chunks)} source passage(s)). The planner "
+                            "serves topics you have not been tested on before "
+                            "returning to measured weak ones.")
 
         if st.button("Generate Questions", type="primary"):
             try:
