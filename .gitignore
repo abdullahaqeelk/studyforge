@@ -221,3 +221,6 @@ check_size.py
 
 # StudyForge vector stores (SF-11) — rebuilt from the source PDF on demand
 .stores/
+
+# StudyForge practice history (SF-18) — a student's own attempts, one file each
+.progress/
