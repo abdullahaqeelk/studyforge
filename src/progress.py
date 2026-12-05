@@ -41,6 +41,7 @@ from collections import defaultdict
 from typing import Callable
 
 from config import StudyForgeError
+from performance import aggregate_topics
 
 # Fewer graded attempts than this in a topic and no direction is reported.
 # Three lets a single bad answer dominate; four is the smallest split that
@@ -109,7 +110,11 @@ def topic_trend(attempts: list[dict]) -> str:
         return _accuracy(sum(a.get("score", 0) for a in group),
                          sum(a.get("max_score", 0) for a in group))
 
-    change = rate(later) - rate(earlier)
+    # Rounded to the same precision the rates carry before it is compared.
+    # Unrounded, 0.4 - 0.3 is 0.10000000000000003 while 0.2 - 0.1 is exactly
+    # 0.1, so two identical ten-point moves fell on opposite sides of the
+    # threshold. Exactly TREND_THRESHOLD is steady, in both directions.
+    change = round(rate(later) - rate(earlier), 4)
     if change > TREND_THRESHOLD:
         return "improving"
     if change < -TREND_THRESHOLD:
@@ -177,14 +182,16 @@ def summarise(attempts: list[dict]) -> dict:
 
 def build_progress(
     read_history: Callable[..., list[dict]],
-    read_topic_performance: Callable[..., dict],
     document_id: str | None = None,
 ) -> dict:
     """Assemble everything SF-21 renders for the progress view.
 
     Args:
-        read_history: SF-18's `attempt_history`.
-        read_topic_performance: SF-18's `topic_performance`.
+        read_history: SF-18's `attempt_history`. Called once; every figure in
+            the view is derived from that single snapshot, so the summary, the
+            sessions and the topic rows cannot describe different sets of
+            attempts. Reading the aggregate separately would straddle a
+            submission landing mid-build.
         document_id: restrict to one document, or None for everything the
             student has practised.
 
@@ -206,9 +213,9 @@ def build_progress(
     attempts = read_history(document_id)
     if not isinstance(attempts, list):
         raise ProgressError("attempt_history must return a list of attempts.")
-    performance = read_topic_performance(document_id)
-    if not isinstance(performance, dict):
-        raise ProgressError("topic_performance must return a mapping of topics.")
+    # Aggregated from the attempts just read, using SF-18's own function, so
+    # there is one snapshot and no second implementation to drift from it.
+    performance = aggregate_topics(attempts, document_id)
 
     # Oldest first for trend; the aggregate itself is order-independent.
     chronological = sorted(attempts, key=lambda a: a.get("timestamp", ""))

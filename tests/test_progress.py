@@ -15,16 +15,17 @@ from progress import (MASTERED, PRACTISING, STRUGGLING, UNASSESSED,
                       summarise, topic_trend)
 
 
-def readers(history=None, performance=None):
-    """SF-18's two functions, stubbed from the shared fixtures."""
+def reader(history=None):
+    """SF-18's attempt_history, stubbed from the shared fixtures.
+
+    One reader, not two: the aggregate is derived from whatever this returns.
+    """
     history = fx.history() if history is None else history
-    performance = fx.topic_performance() if performance is None else performance
-    return (lambda document_id=None: list(history),
-            lambda document_id=None: dict(performance))
+    return lambda document_id=None: list(history)
 
 
 def run(**over):
-    return build_progress(*readers(**over))
+    return build_progress(reader(**over))
 
 
 def attempt(topics, score, max_score=5, *, timestamp, graded=True):
@@ -64,7 +65,7 @@ def test_summary_reports_the_first_and_last_practice():
 
 
 def test_an_empty_history_is_a_zeroed_view_not_an_error():
-    view = build_progress(*readers(history=[], performance={}))
+    view = build_progress(reader([]))
     assert view["summary"]["total"] == 0
     assert view["summary"]["accuracy"] == 0.0
     assert view["summary"]["first_practised"] is None
@@ -136,6 +137,38 @@ def test_a_small_change_is_steady_not_movement():
     assert topic_trend(history) == "steady"
 
 
+@pytest.mark.parametrize("scores, expected", [
+    # Exactly ten points, both directions. Float subtraction does not give the
+    # same answer for the same move: 0.4 - 0.3 is 0.10000000000000003 while
+    # 0.2 - 0.1 is exactly 0.1, so before the delta was rounded these four
+    # sequences landed on three different verdicts for one size of change.
+    ([0, 1, 1, 1], "steady"),    # 0.1 -> 0.2, delta exactly representable
+    ([1, 2, 2, 2], "steady"),    # 0.3 -> 0.4, delta 0.10000000000000003
+    ([2, 2, 2, 1], "steady"),    # 0.4 -> 0.3, the same, negative
+    ([1, 1, 1, 0], "steady"),    # 0.2 -> 0.1, delta exactly -0.1
+])
+def test_a_ten_point_move_is_steady_in_both_directions(scores, expected):
+    """Rule: exactly TREND_THRESHOLD is steady, whichever way it points."""
+    history = [attempt(["A"], s, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+               for i, s in enumerate(scores)]
+    assert topic_trend(history) == expected
+
+
+@pytest.mark.parametrize("later, expected", [
+    (10, "steady"),      # 0.00 -> 0.10 : on the threshold
+    (11, "improving"),   # 0.00 -> 0.11 : over it
+])
+def test_the_boundary_is_inclusive_but_not_wider_than_that(later, expected):
+    """The companion to the test above: steady must not swallow real movement."""
+    history = ([attempt(["A"], 0, max_score=100,
+                        timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+                for i in range(2)]
+               + [attempt(["A"], later, max_score=100,
+                          timestamp=f"2026-12-0{i+3}T09:00:00.000000Z")
+                  for i in range(2)])
+    assert topic_trend(history) == expected
+
+
 def test_ungraded_attempts_do_not_count_towards_the_trend():
     """Five attempts, but only three marked — still not enough to judge."""
     history = [attempt(["A"], 1, timestamp="2026-12-01T09:00:00.000000Z"),
@@ -172,43 +205,47 @@ def test_each_topic_carries_its_aggregate_unchanged():
 
 
 def test_a_weak_topic_is_marked_struggling():
-    view = build_progress(*readers(performance=fx.single_weak_topic()))
-    assert next(t for t in view["topics"] if t["topic"] == "Operators")["standing"] == STRUGGLING
+    history = [attempt(["Operators"], 0, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+               for i in range(3)]
+    view = build_progress(reader(history))
+    assert view["topics"][0]["standing"] == STRUGGLING
 
 
 def test_a_strong_topic_with_enough_practice_is_mastered():
-    view = build_progress(*readers(performance=fx.single_weak_topic()))
-    assert next(t for t in view["topics"] if t["topic"] == "Interpolation")["standing"] == MASTERED
+    history = [attempt(["Interpolation"], 5, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+               for i in range(3)]
+    view = build_progress(reader(history))
+    assert view["topics"][0]["standing"] == MASTERED
 
 
 def test_one_lucky_answer_does_not_earn_mastery():
-    performance = {"A": {"attempts": 1, "score": 5, "max_score": 5,
-                         "accuracy": 1.0, "last_seen": "2026-12-01T09:00:00.000000Z"}}
-    view = build_progress(*readers(history=[], performance=performance))
+    view = build_progress(reader([attempt(["A"], 5, timestamp="2026-12-01T09:00:00.000000Z")]))
     assert view["topics"][0]["standing"] == PRACTISING
 
 
-def test_a_topic_with_no_graded_attempts_is_unassessed():
-    view = build_progress(*readers(history=[], performance=fx.zero_max_score_topic()))
-    assert view["topics"][0]["standing"] == UNASSESSED
-    assert view["topics"][0]["accuracy"] == 0.0, "rule 6: zero, never undefined"
+def test_a_topic_with_only_ungraded_attempts_does_not_appear():
+    """Rule 3: ungraded attempts reach the timeline, never the aggregate."""
+    view = build_progress(reader(
+        [attempt(["A"], 0, timestamp="2026-12-01T09:00:00.000000Z", graded=False)]))
+    assert view["topics"] == []
+    assert view["summary"]["total"] == 1 and view["summary"]["ungraded"] == 1
 
 
 def test_topic_order_is_stable_when_figures_tie():
-    performance = {t: {"attempts": 2, "score": 4, "max_score": 10,
-                       "accuracy": 0.4, "last_seen": "2026-12-01T09:00:00.000000Z"}
-                   for t in ("Zebra", "Alpha", "Mango")}
-    view = build_progress(*readers(history=[], performance=performance))
+    history = [attempt([t], 2, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+               for i, t in enumerate(("Zebra", "Alpha", "Mango"))]
+    view = build_progress(reader(history))
     assert [t["topic"] for t in view["topics"]] == ["Alpha", "Mango", "Zebra"]
 
 
 def test_trend_matches_a_topic_across_capitalisations():
     """SF-18 keys the aggregate by casefold; the history may spell it either way."""
-    history = [attempt(["ROUTING"], s, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
-               for i, s in enumerate([1, 1, 5, 5])]
-    performance = {"Routing": {"attempts": 4, "score": 12, "max_score": 20,
-                               "accuracy": 0.6, "last_seen": "2026-12-04T09:00:00.000000Z"}}
-    view = build_progress(*readers(history=history, performance=performance))
+    history = ([attempt(["ROUTING"], s, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+                for i, s in enumerate([1, 1])]
+               + [attempt(["routing"], s, timestamp=f"2026-12-0{i+3}T09:00:00.000000Z")
+                  for i, s in enumerate([5, 5])])
+    view = build_progress(reader(history))
+    assert len(view["topics"]) == 1, "one topic, not one per capitalisation"
     assert view["topics"][0]["trend"] == "improving"
 
 
@@ -222,24 +259,61 @@ def test_a_reader_failure_propagates():
         raise RuntimeError("history unreadable")
 
     with pytest.raises(RuntimeError, match="history unreadable"):
-        build_progress(boom, lambda document_id=None: {})
+        build_progress(boom)
 
 
 @pytest.mark.parametrize("bad", [None, {}, "attempts"])
 def test_a_history_that_is_not_a_list_is_rejected(bad):
     with pytest.raises(ProgressError, match="must return a list"):
-        build_progress(lambda document_id=None: bad, lambda document_id=None: {})
+        build_progress(lambda document_id=None: bad)
 
 
-@pytest.mark.parametrize("bad", [None, [], "topics"])
-def test_a_performance_reading_that_is_not_a_mapping_is_rejected(bad):
-    with pytest.raises(ProgressError, match="must return a mapping"):
-        build_progress(lambda document_id=None: [], lambda document_id=None: bad)
-
-
-def test_the_document_id_is_passed_through_to_both_readers():
+def test_the_document_id_is_passed_to_the_reader():
     seen = []
-    build_progress(lambda document_id=None: (seen.append(("history", document_id)), [])[1],
-                   lambda document_id=None: (seen.append(("performance", document_id)), {})[1],
+    build_progress(lambda document_id=None: (seen.append(document_id), [])[1],
                    "a3f9c21b8d4e6072")
-    assert seen == [("history", "a3f9c21b8d4e6072"), ("performance", "a3f9c21b8d4e6072")]
+    assert seen == ["a3f9c21b8d4e6072"]
+
+
+# --------------------------------------------------------------------------
+# One snapshot (SF-18 regression: a submission committed between reads)
+# --------------------------------------------------------------------------
+
+def test_the_history_is_read_once():
+    """Two reads of a live directory can straddle a submission.
+
+    SF-18 writes one file per attempt, so the history grows underneath a
+    caller at any moment. The view must come from a single reading.
+    """
+    reads = []
+
+    def growing(document_id=None):
+        reads.append(len(reads))
+        return [attempt(["A"], 3, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+                for i in range(1 + len(reads))]
+
+    build_progress(growing)
+    assert len(reads) == 1, "a second read can see an attempt the first did not"
+
+
+def test_an_attempt_committed_between_reads_cannot_tear_the_view():
+    """The regression Husnain asked for, stated as the symptom it caused.
+
+    The second read returns one more attempt than the first. Before the fix
+    the summary came from the history and the topic rows from a separate
+    aggregate read, so the two halves of one screen disagreed: "1 attempt"
+    above a topic row counting two.
+    """
+    reads = {"n": 0}
+
+    def growing(document_id=None):
+        reads["n"] += 1
+        return [attempt(["A"], 3, timestamp=f"2026-12-0{i+1}T09:00:00.000000Z")
+                for i in range(reads["n"])]
+
+    view = build_progress(growing)
+    graded = view["summary"]["total"] - view["summary"]["ungraded"]
+    assert graded == 1, "the first reading saw one attempt"
+    assert view["topics"][0]["attempts"] == graded, "the rows must agree with it"
+    assert view["topics"][0]["max_score"] == graded * 5
+    assert sum(len(s["attempts"]) for s in view["sessions"]) == view["summary"]["total"]

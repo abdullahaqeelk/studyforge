@@ -281,29 +281,22 @@ def _load_attempts(directory: Path | None = None) -> list[dict]:
     return attempts
 
 
-def topic_performance(document_id: str | None = None,
-                      directory: Path | None = None) -> dict:
-    """Aggregate graded attempts by topic.
+def aggregate_topics(attempts: list[dict], document_id: str | None = None) -> dict:
+    """Aggregate an already-read list of attempts by topic.
+
+    Separated from topic_performance() so a caller that has already read the
+    history can aggregate *that* list rather than reading the directory a
+    second time. SF-20 builds its whole view from one snapshot this way: two
+    reads can straddle a submission, and then the summary and the topic rows
+    describe different sets of attempts.
 
     Args:
-        document_id: restrict to one document. None aggregates across
-            everything the student has practised.
-
-    Returns:
-        {topic: {attempts, score, max_score, accuracy, last_seen}}. An empty
-        dict when nothing has been practised — that is not an error.
-
-    Raises:
-        PerformanceError: a stored attempt could not be read.
+        attempts: attempts as stored, in any order.
+        document_id: restrict to one document, or None for all of them.
     """
-    # Keyed by casefold, not by the label as written. SF-13 may legitimately
-    # label one chunk "Routing" and another "routing", and SF-19 looks topics
-    # up case-insensitively — so two capitalisations would become two
-    # aggregates, one of which the planner silently never sees. The first
-    # spelling encountered becomes the display label.
     totals: dict[str, dict] = {}
     display: dict[str, str] = {}
-    for attempt in _load_attempts(directory):
+    for attempt in attempts:
         if document_id is not None and attempt.get("document_id") != document_id:
             continue
         # Contract rule 3: 'graded' is the only filter. Topics may be present
@@ -311,6 +304,10 @@ def topic_performance(document_id: str | None = None,
         if not attempt.get("graded"):
             continue
         for label in attempt.get("topics") or []:
+            # Keyed by casefold, not by the label as written: SF-13 may label
+            # one chunk "Routing" and another "routing", and SF-19 looks topics
+            # up case-insensitively, so two capitalisations would become two
+            # aggregates. The first spelling encountered is displayed.
             key = label.casefold()
             display.setdefault(key, label)
             entry = totals.setdefault(key, {
@@ -327,6 +324,24 @@ def topic_performance(document_id: str | None = None,
         entry["accuracy"] = (round(entry["score"] / entry["max_score"], 4)
                              if entry["max_score"] else 0.0)
     return {display[key]: entry for key, entry in totals.items()}
+
+
+def topic_performance(document_id: str | None = None,
+                      directory: Path | None = None) -> dict:
+    """Aggregate graded attempts by topic, reading the stored history.
+
+    Args:
+        document_id: restrict to one document. None aggregates across
+            everything the student has practised.
+
+    Returns:
+        {topic: {attempts, score, max_score, accuracy, last_seen}}. An empty
+        dict when nothing has been practised — that is not an error.
+
+    Raises:
+        PerformanceError: a stored attempt could not be read.
+    """
+    return aggregate_topics(_load_attempts(directory), document_id)
 
 
 def attempt_history(document_id: str | None = None, limit: int | None = None,
