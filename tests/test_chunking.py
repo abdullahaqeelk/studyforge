@@ -240,10 +240,19 @@ def test_embedding_empty_input_raises():
 # --------------------------------------------------------------------------
 
 def test_sample_document_chunks_and_embeds(monkeypatch):
+    """index_document now tags as well as embeds (SF-18), so both are stubbed."""
+    import topics as topics_module
+
     stub = StubClient()
     monkeypatch.setattr(chunking, "get_client", lambda: stub)
+    monkeypatch.setattr(topics_module, "tag_chunks",
+                        lambda chunks: [dict(c, topics=["Sample Topic"]) for c in chunks])
 
     result = chunking.index_document(str(FIXTURE))
     assert result
-    assert all(set(c) == {"chunk_id", "page", "text", "embedding"} for c in result)
+    assert all(set(c) == {"chunk_id", "page", "text", "topics", "embedding"}
+               for c in result)
     assert all(c["page"] >= 1 for c in result)
+    assert all(c["topics"] == ["Sample Topic"] for c in result), (
+        "SF-18 depends on topics surviving indexing: a store without them has "
+        "nothing to attribute a student's performance to")
