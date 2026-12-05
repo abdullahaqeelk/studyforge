@@ -31,7 +31,8 @@ import streamlit as st
 import session
 from config import StudyForgeError
 from pipeline import generate_from_pdf
-from topics import topics_for_pdf
+from topics import document_topics
+from vector_store import document_id
 
 st.set_page_config(page_title="StudyForge", page_icon="📚", layout="centered")
 
@@ -254,9 +255,16 @@ else:
 
     with practice_tab:
         if st.button("Identify Topics"):
+            # Read from the indexed store, not from a second tagging pass.
+            # SF-18 moved tagging into indexing precisely so there would be one
+            # set of labels; topics_for_pdf() re-extracts and re-tags the same
+            # PDF, and two independent taggings of the same chunks can disagree
+            # — leaving this list contradicting the topic SF-19 recommends.
+            # Listing a document's topics needs its chunks, so building the
+            # store here is the work the action actually asks for.
             try:
                 with st.spinner("Reading the document and identifying topics..."):
-                    found = topics_for_pdf(pdf_path)
+                    found = document_topics(_store()["chunks"])
             except StudyForgeError as exc:
                 st.error(str(exc))
                 found = None
@@ -300,7 +308,14 @@ else:
 
     with progress_tab:
         st.caption("This document only.")
+        # document_id() over _store(), deliberately. Streamlit renders every
+        # tab on every run, so _store() here indexed the upload — chunking,
+        # tagging and embedding — before the student had asked for anything,
+        # and a provider outage then broke the progress view even though
+        # reading a stored history needs no provider at all. The identity is a
+        # digest of the file's bytes, which is all this view wants. Indexing
+        # stays with the actions that need chunks.
         try:
-            _render_progress(session.progress(_store()["document_id"]))
+            _render_progress(session.progress(document_id(pdf_path)))
         except StudyForgeError as exc:
             st.error(str(exc))

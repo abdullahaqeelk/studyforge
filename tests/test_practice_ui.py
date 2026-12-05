@@ -232,3 +232,91 @@ def test_an_empty_history_is_not_an_error(practice):
     app = generate(practice, [short_answer()])
     assert not app.exception
     assert any("have not answered anything yet" in i.value for i in app.info)
+
+
+# --------------------------------------------------------------------------
+# Indexing belongs to the actions that need chunks (review of 2b49a08)
+# --------------------------------------------------------------------------
+
+def test_uploading_alone_does_not_index_the_document(practice):
+    """Streamlit renders every tab on every run, hidden ones included.
+
+    The Progress tab asked the store for the document's identity, so merely
+    choosing a file chunked, tagged and embedded it — two provider calls the
+    student never asked for — and a provider outage then broke the progress
+    view even though reading a stored history needs no provider.
+    """
+    calls = []
+    practice.setattr(session, "open_document",
+                     lambda path: (calls.append(path), STORE)[1])
+
+    app = AppTest.from_file(APP)
+    app.run()
+
+    assert not app.exception
+    assert calls == [], "an upload on its own must not reach the indexer"
+
+
+def test_the_progress_tab_reads_a_history_while_indexing_is_unavailable(practice):
+    """A provider outage must not hide work the student has already done."""
+    from config import StudyForgeError
+
+    def unavailable(path):
+        raise StudyForgeError("Preparing this document failed. quota exhausted")
+
+    practice.setattr(session, "open_document", unavailable)
+    practice.setattr(session, "progress", lambda *a, **k: {
+        "summary": {"total": 2, "graded": 2, "ungraded": 0, "score": 7,
+                    "max_score": 10, "accuracy": 0.7, "sessions": 1,
+                    "first_practised": "2026-12-01T09:00:00.000000Z",
+                    "last_practised": "2026-12-05T09:00:00.000000Z"},
+        "topics": [], "sessions": []})
+
+    app = AppTest.from_file(APP)
+    app.run()
+
+    assert not app.exception
+    assert not app.error, "nothing has failed yet; the student only chose a file"
+
+
+def test_generating_questions_does_index(practice):
+    """The contained half of the rule: an action that needs chunks gets them."""
+    calls = []
+    practice.setattr(session, "open_document",
+                     lambda path: (calls.append(path), STORE)[1])
+    practice.setattr(session, "submit", lambda *a, **k: outcome())
+    app = generate(practice, [short_answer()])
+
+    app.text_area(key="text_1_1").set_value("No handshake.").run()
+    app.button(key="submit_1_1").click().run()
+    assert len(calls) == 1, "submitting an answer needs the store"
+
+
+def test_identify_topics_and_the_planner_read_the_same_labels(practice):
+    """Two taggings of one document can disagree; the store is the one source.
+
+    Identify Topics re-extracted and re-tagged the PDF through
+    topics_for_pdf(), independently of the labels SF-18 put on the indexed
+    chunks — so the list could contradict the topic SF-19 recommends.
+    """
+    store = {"document_id": "a3f9c21b8d4e6072",
+             "chunks": [{"page": 1, "text": "...", "topics": ["Routing"]},
+                        {"page": 2, "text": "...", "topics": ["Operators"]}]}
+    practice.setattr(session, "open_document", lambda path: store)
+    practice.setattr(session, "next_topic", lambda s: ("Routing", s["chunks"][:1]))
+
+    import topics as topics_module
+    practice.setattr(topics_module, "topics_for_pdf", lambda path: (_ for _ in ()).throw(
+        AssertionError("the PDF was tagged a second time")))
+
+    app = AppTest.from_file(APP)
+    app.run()
+    next(b for b in app.button if b.label == "Identify Topics").click().run()
+    listed = [m.value for m in app.markdown if "`" in m.value]
+
+    next(b for b in app.button if b.label == "Suggest what to practise").click().run()
+    suggested = [i.value for i in app.info if "Weakest topic" in i.value]
+
+    assert any("Routing" in value for value in listed), "listed from the store"
+    assert suggested and "Routing" in suggested[0]
+    assert any("Operators" in value for value in listed)
