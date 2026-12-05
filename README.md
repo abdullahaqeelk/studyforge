@@ -84,6 +84,20 @@ python -m pytest tests/ -v      # run the test suite
 streamlit run src/app.py       # launch the Streamlit web interface
 ```
 
+### Using it
+
+Upload a course PDF, then work in the two tabs the interface opens:
+
+| Tab | What it does |
+|---|---|
+| **Practice** | Identifies the document's topics, suggests the weakest one to practise, generates five grounded questions, and marks each answer you submit — a score and an explanation for a written answer, a verdict for a multiple-choice one |
+| **Progress** | Your accuracy, your topics ordered weakest first with a standing and a trend, and your past study sessions |
+
+Every answer you submit is recorded, and the progress view and the topic
+suggestion are both built from that history. A question that failed its
+grounding check is shown with its warning and is not marked, so no score ever
+rests on material the source does not support.
+
 ## Contributing
 
 SF-12 source validation, bounded regeneration, warning behavior and live-check
@@ -118,6 +132,10 @@ Delivered and running on `main`:
 | SF-15 | Free-text answer grading against retrieved source passages |
 | SF-16 | Targeted feedback explaining what an answer missed |
 | SF-17 | Grounding and hallucination test suite across every generative path |
+| SF-18 | Topic-level performance tracking over stored practice attempts |
+| SF-19 | Adaptive planner selecting the weakest topic to serve next |
+| SF-20 | Session history and progress view built from one history snapshot |
+| SF-21 | Upload, practice and progress joined into one interface end to end |
 
 333 automated tests. Every generated question is validated against a retrieved
 passage from its cited page and carries the supporting quotation; questions
