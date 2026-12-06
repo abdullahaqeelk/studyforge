@@ -2,7 +2,7 @@
 
 An agentic exam-prep system that ingests course material, generates cited
 practice questions via retrieval, grades free-text answers against source
-content, and adapts topic selection based on performance. Built on Google
+content, and recommends practice topics based on performance. Built on Google
 AI Platform with a multi-agent RAG architecture.
 
 ## Course
@@ -90,11 +90,12 @@ Upload a course PDF, then work in the two tabs the interface opens:
 
 | Tab | What it does |
 |---|---|
-| **Practice** | Identifies the document's topics, suggests the weakest one to practise, generates five grounded questions, and marks each answer you submit — a score and an explanation for a written answer, a verdict for a multiple-choice one |
+| **Practice** | Identifies the document's topics, recommends what to practise next, generates five grounded questions, and marks each answer you submit — a score and an explanation for a written answer, a verdict for a multiple-choice one |
 | **Progress** | Your accuracy, your topics ordered weakest first with a standing and a trend, and your past study sessions |
 
-Every answer you submit is recorded, and the progress view and the topic
-suggestion are both built from that history. A question that failed its
+The Progress tab and topic recommendation use the recorded attempt history.
+Question generation currently uses the full document. Topic-conditioned
+generation is tracked in [SF-22](https://abdullahaqeelk.atlassian.net/browse/SF-22). A question that failed its
 grounding check is shown with its warning and is not marked, so no score ever
 rests on material the source does not support.
 
@@ -110,8 +111,8 @@ board automatically.
 
 ## Status
 
-**Sprint 3 complete** (16–26 November 2026) — 16 of 16 points delivered, closed
-one day early. **Sprint 4 begins 27 November.**
+**Sprint 4** (27 November – 6 December 2026) delivered four story
+implementations on `main`. Jira showed 16 of 16 points Done at closeout.
 
 Delivered and running on `main`:
 
@@ -133,11 +134,12 @@ Delivered and running on `main`:
 | SF-16 | Targeted feedback explaining what an answer missed |
 | SF-17 | Grounding and hallucination test suite across every generative path |
 | SF-18 | Topic-level performance tracking over stored practice attempts |
-| SF-19 | Adaptive planner selecting the weakest topic to serve next |
+| SF-19 | Adaptive Planner recommending the next topic from practice history |
 | SF-20 | Session history and progress view built from one history snapshot |
 | SF-21 | Upload, practice and progress joined into one interface end to end |
 
-333 automated tests. Every generated question is validated against a retrieved
+Sprint 4 verification recorded 464 passing tests and one skipped live API
+smoke test. Every generated question is validated against a retrieved
 passage from its cited page and carries the supporting quotation; questions
 that cannot be supported are shown with an explicit warning rather than
 presented as verified. See [docs/grounding-validation.md](docs/grounding-validation.md).
@@ -161,4 +163,5 @@ Sprint records:
 [Sprint 2 retrospective](docs/sprint-2-retrospective.md) ·
 [Sprint 3 backlog](docs/sprint-3-backlog.md) ·
 [Sprint 3 retrospective](docs/sprint-3-retrospective.md) ·
-[schedule to P-3](docs/sprint-schedule.md)
+[Sprint 4 backlog](docs/sprint-4-backlog.md) ·
+[Sprint 4 retrospective](docs/sprint-4-retrospective.md)
