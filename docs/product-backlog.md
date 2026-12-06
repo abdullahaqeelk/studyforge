@@ -90,10 +90,10 @@ material so that unfounded content is caught before release.
 
 ---
 
-## Unrefined — Adaptation and integration (anticipated Sprint 4, 27 Nov – 6 Dec 2026)
+## Completed — Sprint 4 (27 Nov – 6 Dec 2026)
 
-Sprint 4 makes the loop adaptive and brings the whole system together behind one
-interface.
+All four stories reached Done in Jira, for 16 of 16 planned points. See the
+[Sprint 4 backlog](sprint-4-backlog.md) and [retrospective](sprint-4-retrospective.md).
 
 **SF-18 — Topic-level performance tracking**
 As a student, I want my performance recorded per topic so that the system knows
@@ -113,6 +113,16 @@ so that the system is usable end to end.
 
 ---
 
+## Follow-up backlog
+
+**[SF-22](https://abdullahaqeelk.atlassian.net/browse/SF-22) — Serve questions from the Planner’s selected topic**
+As a student, I want the practice batch to use the recommended topic so that
+the recommendation affects what I practise. Generation will use the Planner’s
+selected chunks, with grounding validation against the full document store.
+SF-22 is outside the Sprint 4 commitment.
+
+---
+
 ## Ordering rationale
 
 The backlog is ordered by architectural dependency rather than by perceived
@@ -124,5 +134,5 @@ consumes grading results to decide what to serve next.
 This ordering also means each sprint produces a working increment that is
 demonstrably more capable than the last, as required by the project brief.
 
-Sprint assignments above are the team's current expectation, not a commitment.
-Items move between sprints at planning based on the velocity actually achieved.
+The sprint backlog records commitments and delivery. Items without a sprint
+commitment remain in the product backlog until planning.
