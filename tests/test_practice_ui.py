@@ -315,8 +315,53 @@ def test_identify_topics_and_the_planner_read_the_same_labels(practice):
     listed = [m.value for m in app.markdown if "`" in m.value]
 
     next(b for b in app.button if b.label == "Suggest what to practise").click().run()
-    suggested = [i.value for i in app.info if "Weakest topic" in i.value]
+    suggested = [i.value for i in app.info if "Practise next" in i.value]
 
     assert any("Routing" in value for value in listed), "listed from the store"
     assert suggested and "Routing" in suggested[0]
     assert any("Operators" in value for value in listed)
+
+
+# --------------------------------------------------------------------------
+# The planner's recommendation describes itself honestly
+# --------------------------------------------------------------------------
+
+def test_the_recommendation_does_not_claim_the_topic_is_the_weakest(practice):
+    """SF-19 ranks unpractised topics ahead of measured weak ones.
+
+    Found in the manual test: the progress table read "Diagonal Dominance —
+    17% — Needs work" while Suggest returned Eigenvalues and Eigenvectors,
+    which had never been attempted. The planner was right; the label called
+    its answer the student's weakest topic, which the system had not measured
+    and which contradicted the table beside it.
+    """
+    practice.setattr(session, "next_topic",
+                     lambda s: ("Eigenvalues and Eigenvectors", [{"page": 2}] * 10))
+    app = generate(practice, [short_answer()])
+    next(b for b in app.button if b.label == "Suggest what to practise").click().run()
+
+    line = next(i.value for i in app.info if "Eigenvalues and Eigenvectors" in i.value)
+    assert "weakest" not in line.lower(), "the system has not measured this topic"
+    assert "Practise next" in line
+    assert "10 source passage(s)" in line
+    assert "not been tested on" in line, "say why an unpractised topic comes first"
+
+
+def test_the_progress_caption_does_not_equate_its_order_with_the_planners(practice):
+    """The table holds measured topics only; SF-19 orders a different set."""
+    practice.setattr(session, "progress", lambda *a, **k: {
+        "summary": {"total": 2, "graded": 2, "ungraded": 0, "score": 1,
+                    "max_score": 6, "accuracy": 0.17, "sessions": 1,
+                    "first_practised": "2026-12-05T20:04:00.000000Z",
+                    "last_practised": "2026-12-05T20:04:00.000000Z"},
+        "topics": [{"topic": "Diagonal Dominance", "attempts": 2, "score": 1,
+                    "max_score": 6, "accuracy": 0.17, "standing": "struggling",
+                    "trend": "unknown", "last_seen": "2026-12-05T20:04:00.000000Z"}],
+        "sessions": []})
+    app = generate(practice, [short_answer()])
+    captions = [c.value for c in app.caption]
+    order_caption = next(c for c in captions if "weakest first" in c.lower())
+
+    assert "the order SF-19 serves practice in" not in order_caption
+    assert "Measured topics" in order_caption
+    assert "do not appear here" in order_caption
